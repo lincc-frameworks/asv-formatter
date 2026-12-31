@@ -87,9 +87,20 @@ class SimpleFormatter(AsvFormatter):
             # Add message about version comparison
             content += f"Comparing **<{tags[0]}>** and **<{tags[1]}>**\n\n"
         content += f"|{'|'.join(headers)}|\n"
-        # +1 to account for the header separator
-        max_row = min(self.MAX_NUM_ROWS, len(bench_data)) + 1
-        content += "".join(map(str, bench_data[:max_row]))
+        # Keep the header separator in place. ASV can list approximate ratios
+        # (e.g. ~0.88) ahead of failures, which would hide them at the row limit.
+        rows = iter(bench_data)
+        content += next(rows, "")
+        failed, other = [], []
+        for row in rows:
+            # After removing Change, the first two cells are Before and After.
+            if any(cell.strip() == "failed" for cell in row.split("|", 3)[1:3]):
+                failed.append(row)
+                if len(failed) == self.MAX_NUM_ROWS:
+                    break
+            elif len(other) < self.MAX_NUM_ROWS:
+                other.append(row)
+        content += "".join((failed + other)[: self.MAX_NUM_ROWS])
         return content
 
     def process_headers(self, headers_str):
