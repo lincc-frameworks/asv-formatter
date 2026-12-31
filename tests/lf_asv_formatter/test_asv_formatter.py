@@ -59,3 +59,45 @@ def test_simple_formatter_with_tags(assert_text_file_matches, test_data_simple_d
     output_file = os.path.join(tmp_path, "output_file")
     SimpleFormatter(original_output_with_tags, output_file).rewrite_file()
     assert_text_file_matches(output_file, expected_output_with_tags)
+
+
+def test_simple_formatter_keeps_failures_before_clipping(tmp_path):
+    """A failure after the first ten results must still appear in the summary."""
+    output = tmp_path / "output"
+    normal = [f"| 50ms | 44ms | ~0.88 | bench.time_{i} |\n" for i in range(10)]
+    output.write_text(
+        "\nAll benchmarks:\n\n"
+        "| Change | Before | After | Ratio | Benchmark |\n"
+        "|--------|--------|-------|-------|-----------|\n"
+        + "".join("|   " + row for row in normal)
+        + "| x | 3ms | failed | n/a | bench.broken |\n",
+        encoding="utf-8",
+    )
+    SimpleFormatter(output, output).rewrite_file()
+    assert output.read_text(encoding="utf-8") == (
+        "| Before | After | Ratio | Benchmark |\n"
+        "|--------|-------|-------|-----------|\n"
+        "| 3ms | failed | n/a | bench.broken |\n" + "".join(normal[:9])
+    )
+
+
+def test_simple_formatter_preserves_order_within_groups():
+    """Only the Before and After cells indicate failure, even without a Change column."""
+    header = "| Before | After | Ratio | Benchmark |\n"
+    separator = "|--------|-------|-------|-----------|\n"
+    first = "| 50ms | 44ms | ~0.88 | failed |\n"
+    broken = "| 3ms | failed | n/a | bench.broken |\n"
+    second = "| 1ms | 2ms | 2.00 | bench.other |\n"
+    recovered = "| failed | 4ms | n/a | bench.recovered |\n"
+    rows = [header, separator, first, broken, second, recovered]
+    formatted = SimpleFormatter().format_asv_table_from_file(rows)
+    assert formatted == header + separator + broken + recovered + first + second
+
+
+def test_simple_formatter_limits_failed_rows():
+    """Even when every benchmark fails, keep only the first ten results."""
+    header = "| Before | After | Ratio | Benchmark |\n"
+    separator = "|--------|-------|-------|-----------|\n"
+    failures = [f"| 1ms | failed | n/a | bench.time_{i} |\n" for i in range(11)]
+    formatted = SimpleFormatter().format_asv_table_from_file([header, separator, *failures])
+    assert formatted == header + separator + "".join(failures[:10])
